@@ -1,10 +1,13 @@
 @echo off
 cd /d "%~dp0"
-where node.exe >nul 2>nul
-if errorlevel 1 (
-    echo Instala Node.js 24 o posterior desde https://nodejs.org/es/download
-    pause
-    exit /b 1
+if exist "ROOMITY.exe" (
+    start "" "%~dp0ROOMITY.exe"
+    exit /b 0
 )
-node server.js
+where py.exe >nul 2>nul
+if errorlevel 1 (
+    python server.py
+) else (
+    py -3 server.py
+)
 if errorlevel 1 pause

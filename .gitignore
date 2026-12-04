@@ -1,7 +1,12 @@
 /.local/
 /.vs/
-/node_modules/
+/.build/
+/dist/
 /.env
 /.env.*
+__pycache__/
+*.pyc
+*.db
+*.db-*
 *.sqlite
 *.sqlite-*
