@@ -13,7 +13,6 @@ ROOMITY es una aplicación web para organizar un piso compartido. Cada integrant
 >
 > Si descargaste el ZIP de la [publicación oficial de ROOMITY v-E3](https://github.com/AdrianGarciaLopez/Roomity_app/releases/tag/v-E3) y verificaste que su SHA-256 coincide, elige **Más información** y luego **Ejecutar de todas formas**. Si Windows informa de una amenaza detectada, detén la ejecución.
 >
-> En PowerShell, usa `Get-FileHash .\ROOMITY_Windows_v-E3.zip -Algorithm SHA256`. El valor esperado es `1f456e747c7edd89b51096c7e2efe11af477a6bff2af08b2e70124a4e86a0f76`.
 
 El ejecutable de Windows x64 incluye lo necesario para funcionar sin conexión a internet. Mantén abierta la consola durante la presentación y ciérrala para detener ROOMITY. En pantallas amplias, el botón **Pantalla completa** abre el mismo diseño de móvil con el marco de presentación.
 
