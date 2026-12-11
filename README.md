@@ -11,8 +11,9 @@ ROOMITY es una aplicación web para organizar un piso compartido. Cada integrant
 > [!IMPORTANT]
 > Al abrir `ROOMITY.exe`, Microsoft Defender SmartScreen puede mostrar **«Windows protegió su PC»** porque el ejecutable no tiene firma digital.
 >
-> Si descargaste el ZIP de la [publicación oficial de ROOMITY v-E3](https://github.com/AdrianGarciaLopez/Roomity_app/releases/tag/v-E3) y verificaste que su SHA-256 coincide, elige **Más información** y luego **Ejecutar de todas formas**. Si Windows informa de una amenaza detectada, detén la ejecución.
->
+> Si descargaste el ZIP de la [publicación oficial de ROOMITY v-E3](https://github.com/AdrianGarciaLopez/Roomity_app/releases/tag/v-E3) y verificaste que su SHA-256 coincide, elige **Más información** y luego **Ejecutar de todas formas**.
+> En caso de no funcionar, darle a **Propiedades** en el .exe y luego seleccionas la casilla de **Desbbloquear**.
+> 
 
 El ejecutable de Windows x64 incluye lo necesario para funcionar sin conexión a internet. Mantén abierta la consola durante la presentación y ciérrala para detener ROOMITY. En pantallas amplias, el botón **Pantalla completa** abre el mismo diseño de móvil con el marco de presentación.
 
