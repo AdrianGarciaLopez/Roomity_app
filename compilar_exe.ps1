@@ -1,21 +1,18 @@
-param([string]$Python = 'py')
+param([string]$Deno = 'deno')
 
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
-$previousCache = $env:PYINSTALLER_CONFIG_DIR
 try {
-    $build = Join-Path $PSScriptRoot '.build'
     $dist = Join-Path $PSScriptRoot 'dist'
-    New-Item -ItemType Directory -Force -Path $build, $dist | Out-Null
-    $env:PYINSTALLER_CONFIG_DIR = Join-Path $build 'cache'
+    New-Item -ItemType Directory -Force -Path $dist | Out-Null
+    $output = Join-Path $dist 'ROOMITY.exe'
 
-    & $Python -m PyInstaller --noconfirm --onefile --name ROOMITY `
-        --workpath (Join-Path $build 'work') --specpath $build --distpath $dist `
-        --add-data "$PSScriptRoot/static:static" --icon "$PSScriptRoot/static/roomity.ico" `
-        (Join-Path $PSScriptRoot 'server.py')
+    & $Deno compile --target x86_64-pc-windows-msvc --no-prompt `
+        --allow-net=127.0.0.1 --allow-read --allow-write --allow-env=ROOMITY_DB `
+        --allow-run=explorer.exe --include static --icon static/roomity.ico `
+        --output $output server.mjs
     if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar ROOMITY.exe.' }
-    Write-Output (Join-Path $dist 'ROOMITY.exe')
+    Write-Output $output
 } finally {
-    $env:PYINSTALLER_CONFIG_DIR = $previousCache
     Pop-Location
 }

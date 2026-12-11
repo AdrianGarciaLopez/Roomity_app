@@ -4,11 +4,11 @@ ROOMITY es una aplicación web para organizar un piso compartido. Cada integrant
 
 ## Abrir ROOMITY en Windows
 
-1. Descarga [ROOMITY para Windows x64](https://github.com/AdrianGarciaLopez/Roomity_app/releases/download/v1.0.0/ROOMITY_Windows.zip) y descomprime el ZIP.
+1. Descarga `ROOMITY_Windows_v-E3.zip` y descomprime la carpeta.
 2. Haz doble clic en `ROOMITY.exe`. Se abrirá la aplicación en el navegador predeterminado.
 3. Pulsa **Acceder a la cuenta de demostración** para ver el piso de ejemplo con tareas, gastos y productos.
 
-El ejecutable incluye Python y funciona sin conexión a internet. Mantén abierta la consola durante la presentación y ciérrala para detener ROOMITY.
+El ejecutable de Windows x64 incluye lo necesario para funcionar sin conexión a internet. Mantén abierta la consola durante la presentación y ciérrala para detener ROOMITY. En pantallas amplias, el botón **Pantalla completa** abre el mismo diseño de móvil con el marco de presentación.
 
 ## Funcionalidades
 
@@ -16,47 +16,50 @@ El ejecutable incluye Python y funciona sin conexión a internet. Mantén abiert
 | --- | --- |
 | Inicio | Consultar la próxima tarea, el saldo personal y los productos pendientes de compra. |
 | Pisos | Crear un piso, invitar a otros integrantes con un código y cambiar entre los pisos de la cuenta. |
-| Tareas | Crear y editar tareas por categoría, asignar un responsable, fijar una fecha y actualizar su estado. |
-| Gastos y saldos | Registrar quién pagó, elegir entre qué integrantes se divide el importe y consultar cuánto debe o tiene a favor cada persona. También se pueden anotar los pagos hechos fuera de la aplicación. |
-| Lista de la compra | Añadir productos, marcarlos como comprados o pendientes y eliminarlos. |
+| Tareas | Crear y editar tareas, asignar responsable y fecha, y consultar las tareas realizadas agrupadas y filtradas por día. |
+| Gastos y saldos | Registrar gastos, repartirlos entre integrantes y ver lo que queda pendiente por gasto y por persona. El estado se calcula a partir de los reembolsos y marca el retraso cuando han pasado cinco días. |
+| Pagos y Bizum | Registrar pagos ya realizados o simular un Bizum desde el detalle de un gasto y desde el balance. La confirmación muestra quién paga, quién recibe y el importe. El historial identifica los Bizum simulados. |
+| Lista de la compra | Añadir y marcar productos, crear un recordatorio de compra vinculado a tareas y marcar los productos como comprados al completar ese recordatorio. |
 | Cuenta | Registrarse, editar el perfil, cambiar la contraseña y generar un código de recuperación. |
 
 ## Cómo está desarrollada
 
-La interfaz está escrita en **HTML, CSS y JavaScript**. El servidor usa la biblioteca estándar de **Python** y guarda la información en una base de datos relacional **SQLite**. En la edición de Windows, el navegador se conecta al servidor en el mismo ordenador.
+Windows sirve los mismos archivos **HTML, CSS y JavaScript** que la versión de iPhone y reutiliza sus reglas de negocio. El servidor local usa **Deno** y guarda la información en **SQLite**. En la edición de Windows, el navegador se conecta al servidor del mismo ordenador.
 
 El navegador usa `GET /api/state` para consultar el estado de la cuenta y `POST /api/action` para guardar cambios. El servidor valida los datos y comprueba la pertenencia al piso antes de modificarlo. Los gastos se calculan en céntimos enteros para que la suma de las partes coincida con el importe original. Las contraseñas y los códigos de recuperación se guardan mediante hashes con sal y las sesiones usan una cookie `HttpOnly`.
 
 | Ruta | Responsabilidad |
 | --- | --- |
 | [`static/`](static/) | Pantallas, estilos, logotipo e iconos. |
-| [`server.py`](server.py) | Servidor HTTP, cuentas, lógica de ROOMITY y persistencia con SQLite. |
-| [`migrate_local.py`](migrate_local.py) | Importación de los datos de la versión local anterior. |
+| [`src/domain.mjs`](src/domain.mjs) | Reglas de pisos, tareas, compras, gastos y pagos. |
+| [`src/accounts.mjs`](src/accounts.mjs) | Cuentas, sesiones y recuperación. |
+| [`src/worker.mjs`](src/worker.mjs) | API y persistencia de los cambios. |
+| [`src/storage.mjs`](src/storage.mjs) | Base SQLite local e importación de datos anteriores. |
+| [`server.mjs`](server.mjs) | Arranque local de ROOMITY en Windows. |
 | [`compilar_exe.ps1`](compilar_exe.ps1) | Generación del ejecutable portátil para Windows. |
 | [`tests/`](tests/) | Pruebas automáticas de la aplicación. |
 
 ## Ejecutar en Visual Studio
 
-1. Instala **Python 3.10 o posterior** y la carga de trabajo **Desarrollo de Python** en Visual Studio.
-2. En Visual Studio, selecciona **Archivo → Abrir → Carpeta** y abre la carpeta que contiene `server.py`.
-3. En el Explorador de soluciones, haz clic derecho en `server.py`, elige **Establecer como elemento de inicio** y pulsa **Ctrl+F5**. También puedes ejecutar `py server.py` desde la terminal de Visual Studio.
+1. Instala **Deno 2.9 o posterior** si vas a editar y ejecutar el código fuente.
+2. En Visual Studio, selecciona **Archivo → Abrir → Carpeta** y abre la carpeta que contiene `server.mjs`.
+3. En la terminal de Visual Studio, ejecuta `deno task start`.
 4. Abre la dirección que aparece en la consola. Pulsa **Acceder a la cuenta de demostración** o crea una cuenta nueva.
 
-El código puede ejecutarse con la biblioteca estándar de Python. La base `.local/roomity.db`, situada junto al ejecutable o a `server.py`, se crea al iniciar ROOMITY y conserva los datos entre sesiones. En el primer inicio se importan los datos de la versión anterior si existe `.local/roomity.sqlite` en esa misma carpeta.
+La base `.local/roomity-E3.sqlite`, situada junto al ejecutable o a `server.mjs`, se crea al iniciar ROOMITY y conserva los datos entre sesiones. El primer inicio importa los datos de las versiones anteriores si encuentra `.local/roomity.db` o `.local/roomity.sqlite` en esa misma carpeta. El PC guarda sus propios datos, separados de los de la edición en línea.
 
 ## Pruebas
 
 ```powershell
-py -m unittest discover -s tests -v
+deno task test
 ```
 
-Las pruebas comprueban el acceso y la recuperación de cuentas, los pisos compartidos, el reparto de gastos, las tareas y la persistencia de la lista de la compra.
+Las pruebas comprueban cuentas, tareas realizadas, recordatorios de compra, estados de gastos, pagos, Bizum simulado y migración de las bases anteriores.
 
 ## Compilar el ejecutable
 
-Desde PowerShell, en un Windows x64 con Python x64, instala PyInstaller en el entorno de compilación y ejecuta el script del proyecto.
+Desde PowerShell, con Deno disponible, ejecuta el script para generar `dist/ROOMITY.exe`.
 
 ```powershell
-py -m pip install PyInstaller
 .\compilar_exe.ps1
 ```

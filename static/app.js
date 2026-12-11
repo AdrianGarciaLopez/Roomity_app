@@ -1,6 +1,23 @@
 'use strict';
 // ROOMITY: navegación, componentes reutilizables y formularios.
 const app = document.querySelector('#app');
+const phoneFrame = document.querySelector('.phone-frame');
+const fullscreenButton = document.querySelector('#present-fullscreen');
+if (document.fullscreenEnabled) {
+ fullscreenButton.hidden = false;
+ fullscreenButton.addEventListener('click', async () => {
+  try {
+   if (document.fullscreenElement) await document.exitFullscreen();
+   else await document.documentElement.requestFullscreen();
+  } catch {
+   toast('No se pudo cambiar el modo de pantalla completa.');
+  }
+ });
+ document.addEventListener('fullscreenchange', () => {
+  fullscreenButton.textContent = document.fullscreenElement ? 'Salir de pantalla completa' : 'Pantalla completa';
+ });
+}
+let taskTab = 'pending', completedDay = 'all';
 let state = {user:null}, page = 'login', params = {}, category = 'Todas', expenseTab = 'expenses', modal = null, busy = false;
 const categories = ['Baño','Cocina','Salón','Otros'];
 const statuses = ['Por hacer','Completado','Muy retrasado'];
@@ -43,10 +60,10 @@ function layout(title,body,nav='',extra=''){
  app.className='phone'+(nav?' with-nav':'');
  app.innerHTML=`<header class="header"><div class="top">${brand()}</div><div class="headrow"><h1>${title}</h1>${extra}</div></header><main class="content">${body}</main>${nav?`<nav class="nav" aria-label="Navegación principal">${[['home','Inicio','home'],['tasks','Tareas','tasks'],['expenses','Gastos','money'],['profile','Mi perfil','user']].map(([p,label,i])=>`<button type="button" data-action="nav" data-page="${p}" class="${nav===p?'active':''}" ${nav===p?'aria-current="page"':''}>${icon(i)}${label}</button>`).join('')}</nav>`:''}`;
 }
-function go(next,options={}){page=next;params=options;modal=null;render();window.scrollTo(0,0);}
+function go(next,options={}){page=next;params=options;modal=null;render();app.scrollTop=0;window.scrollTo(0,0);}
 function clearError(f){f.querySelector('.error').textContent='';f.querySelectorAll('.field.invalid').forEach(el=>{el.classList.remove('invalid');el.querySelector('.field-error').hidden=true;el.querySelector('input,select,textarea')?.removeAttribute('aria-invalid');});}
 function error(f,message,key){if(!f){toast(message);return;}f.querySelector('.error').textContent=message;if(key){const el=f.querySelector(`[data-field="${key}"]`);if(el){el.classList.add('invalid');const err=el.querySelector('.field-error');err.textContent=message;err.hidden=false;el.querySelector('input,select,textarea')?.setAttribute('aria-invalid','true');el.querySelector('input,select,textarea')?.focus();}}}
-function toast(msg){document.querySelector('.toast')?.remove();const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=msg;document.body.appendChild(el);setTimeout(()=>el.remove(),3500);}
+function toast(msg){document.querySelector('.toast')?.remove();const el=document.createElement('div');el.className='toast';el.setAttribute('role','status');el.textContent=msg;phoneFrame.appendChild(el);setTimeout(()=>el.remove(),3500);}
 async function request(action,data={}){const response=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,flat_id:state.flat?.id??null,...data})});const result=await response.json();if(!response.ok)throw new Error(result.error||'No se ha podido guardar.');state=result.state;return result;}
 async function refresh(){const r=await fetch('/api/state',{cache:'no-store'});if(!r.ok)throw new Error('No se pudo conectar con el servidor.');state=await r.json();}
 async function perform(action,data,after,f=null,key=null){if(busy)return;busy=true;const button=f?.querySelector('[type=submit]');if(button)button.disabled=true;try{const result=await request(action,data);after?.(result);}catch(e){error(f,e.message||'No se pudo conectar con el servidor.',key);}finally{busy=false;if(button)button.disabled=false;}}
@@ -71,37 +88,98 @@ function statusClass(s){return s==='Completado'?'green':s==='Muy retrasado'?'red
 function cardClass(s){return s==='Completado'?'green-card':s==='Muy retrasado'?'red-card':'';}
 function check(t,type){return `<button class="check ${t.status==='Completado'?'checked':''}" type="button" aria-label="${t.status==='Completado'?'Marcar como pendiente':'Marcar como completado'}" aria-pressed="${t.status==='Completado'}" data-action="toggle-status" data-type="${type}" data-id="${t.id}"></button>`;}
 function statusButton(t,type){return `<button class="status ${statusClass(t.status)}" data-action="status" data-type="${type}" data-id="${t.id}">${esc(t.status)} ▾</button>`;}
-function taskCard(t,homeCard=false){return `<article class="card outline ${cardClass(t.status)}"><div class="row"><button class="text-button" data-action="task-detail" data-id="${t.id}">${homeCard?'<p class="tiny">Próxima tarea</p>':''}<h3>${esc(t.name)}</h3></button>${check(t,'task')}</div><p class="muted">${esc(person(t.assignee))} · ${dayLabel(t.due)}</p><div class="row">${statusButton(t,'task')}<span class="tiny blue-text">${esc(t.category)}</span></div></article>`;}
-function tasks(){if(!state.flat){layout('Tareas de limpieza',`<h2 class="title">Tareas (0)</h2>${empty('Aún no hay tareas','Únete o crea un piso para poder añadir una tarea. Aquí aparecerán vuestras tareas de limpieza.')}${noFlatButton()}`,'tasks');return;}
- const now=new Date(today()+'T12:00:00'), start=new Date(now),end=new Date(now);start.setDate(now.getDate()-(now.getDay()+6)%7);end.setDate(start.getDate()+6);const fmt=new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'long'});
- const visible=state.tasks.filter(t=>category==='Todas'||t.category===category);layout('Tareas de limpieza',`<p class="blue-text small strong">Semana del ${fmt.format(start)} al ${fmt.format(end)}</p><h2 class="title">Tareas (${visible.length})</h2><p class="muted tiny">Filtrar por etiquetas</p><div class="chips">${['Todas',...categories].map(c=>`<button class="chip ${c===category?'active':''}" data-action="filter" data-category="${c}" aria-pressed="${c===category}">${c}</button>`).join('')}</div>${visible.length?visible.map(t=>taskCard(t)).join(''):empty('Aún no hay tareas','No hay tareas en esta categoría.')}${btn('Añadir tarea','task-new')}<p class="muted tiny">Casilla: completar. Toca el estado para cambiarlo. Se muestran todas las fechas.</p>`,'tasks');}
-function taskForm(){const t=params.id?state.tasks.find(t=>t.id===params.id):null;if(params.id&&!t){go('tasks');return;}const editing=!!t;const options=state.members.map(m=>({value:m.id,label:m.name}));const fields=field('Nombre de la tarea','name',t?.name||'',{placeholder:'Ej. Limpiar el salón',required:true})+selectField('Responsable','assignee',options,t?.assignee||state.user.id,true)+field('Fecha','due',t?.due||today(),{type:'date',required:true})+selectField('Etiqueta','category',categories.map(c=>({value:c,label:c})),t?.category||(category==='Todas'?'Otros':category))+`<label class="field" data-field="description">Descripción (opcional)<textarea name="description" placeholder="Añade los detalles de la limpieza" maxlength="1000">${esc(t?.description||'')}</textarea><span class="field-error" hidden></span></label>`;
+function taskCard(t,homeCard=false){return `<article class="card outline ${cardClass(t.status)}"><div class="row"><button class="text-button" data-action="task-detail" data-id="${t.id}">${homeCard?'<p class="tiny">Próxima tarea</p>':''}<h3>${esc(t.name)}</h3></button>${check(t,'task')}</div><p class="muted">${esc(person(t.assignee))}${t.status!=='Completado'?` · ${dayLabel(t.due)}`:''}</p><div class="row">${statusButton(t,'task')}<span class="tiny blue-text">${esc(t.category)}</span></div></article>`;}
+const completedDateLabel = day => day === 'unknown' ? 'Sin fecha registrada'
+ : new Intl.DateTimeFormat('es-ES',{dateStyle:'full'}).format(new Date(day+'T12:00:00'));
+
+function completedTasks(){
+ const groups = new Map();
+ const completed = state.tasks.filter(t=>t.status==='Completado')
+  .sort((a,b)=>(b.completedOn||'').localeCompare(a.completedOn||'')||b.id-a.id);
+ for(const task of completed){
+  const day=task.completedOn||'unknown';
+  if(!groups.has(day))groups.set(day,[]);
+  groups.get(day).push(task);
+ }
+ if(!groups.size)return empty('Aún no hay tareas realizadas','Por ejemplo, al completar «Limpiar la cocina», aparecerá aquí bajo la fecha de ese día.');
+ if(completedDay!=='all'&&!groups.has(completedDay))completedDay='all';
+ const options=[{value:'all',label:'Todos los días'},...[...groups.keys()].map(day=>({value:day,label:completedDateLabel(day)}))];
+ return selectField('Filtrar por día','completed-day',options,completedDay)
+  + [...groups].filter(([day])=>completedDay==='all'||completedDay===day).map(([day,tasks])=>`
+   <section aria-label="${esc(completedDateLabel(day))}"><h2 class="title">${esc(completedDateLabel(day))}</h2>
+   ${tasks.map(t=>taskCard(t)).join('')}</section>`).join('');
+}
+
+function tasks(){
+ if(!state.flat){layout('Tareas del piso',`${empty('Aún no hay tareas','Únete o crea un piso para poder añadir una tarea.')}${noFlatButton()}`,'tasks');return;}
+ const tabs=`<div class="tabs" role="group" aria-label="Estado de las tareas">
+  ${[['pending','Pendientes'],['done','Tareas realizadas']].map(([value,label])=>`<button type="button" class="${taskTab===value?'active':''}" data-action="task-tab" data-tab="${value}" aria-pressed="${taskTab===value}">${label}</button>`).join('')}
+ </div>`;
+ if(taskTab==='done'){layout('Tareas del piso',tabs+completedTasks(),'tasks');return;}
+ const visible=state.tasks.filter(t=>t.status!=='Completado'&&(category==='Todas'||t.category===category));
+ layout('Tareas del piso',tabs+`<h2 class="title">Pendientes (${visible.length})</h2><p class="muted tiny">Filtrar por etiquetas</p>
+  <div class="chips">${['Todas',...categories].map(c=>`<button class="chip ${c===category?'active':''}" data-action="filter" data-category="${c}" aria-pressed="${c===category}">${c}</button>`).join('')}</div>
+  ${visible.length?visible.map(t=>taskCard(t)).join(''):empty('Aún no hay tareas pendientes','No hay tareas pendientes en esta categoría.')}
+  ${btn('Añadir tarea','task-new')}`,'tasks');
+}
+function taskForm(){const t=params.id?state.tasks.find(t=>t.id===params.id):null;if(params.id&&!t){go('tasks');return;}const editing=!!t;const options=state.members.map(m=>({value:m.id,label:m.name}));const fields=field('Nombre de la tarea','name',t?.name||'',{placeholder:'Ej. Limpiar el salón',required:true})+selectField('Responsable','assignee',options,t?.assignee||state.user.id,true)+field('Fecha','due',t?.due||today(),{type:'date',required:true})+selectField('Etiqueta','category',categories.map(c=>({value:c,label:c})),t?.category||(category==='Todas'?'Otros':category))+`<label class="field" data-field="description">Descripción (opcional)<textarea name="description" placeholder="Añade los detalles de la tarea" maxlength="1000">${esc(t?.description||'')}</textarea><span class="field-error" hidden></span></label>`;
  layout(editing?'Editar tarea':'Nueva tarea',`<p class="muted">${editing?'Modifica los datos de esta tarea.':'Asigna una tarea a alguien del piso.'}</p>${editing?'':'<p class="muted tiny">Los campos con * son obligatorios.</p>'}${form('task',fields,editing?'Guardar cambios':'Guardar tarea','cancel-task',editing?'Al cancelar, se conservan los datos anteriores.':'La tarea se compartirá con tu piso.')}`,'tasks');}
-function taskDetail(){const t=state.tasks.find(t=>t.id===params.id);if(!t){go('tasks');return;}layout('Detalle de tarea',`${params.success?notice(params.success,params.success==='Tarea creada'?'La tarea se ha añadido a las pendientes del piso.':'La tarea se ha actualizado para todo el piso.'):''}<div class="card outline ${cardClass(t.status)}"><div class="row"><h2 class="title">${esc(t.name)}</h2>${check(t,'task')}</div>${statusButton(t,'task')}<div><p class="detail-label">Responsable</p><p>${esc(person(t.assignee))}</p></div><div><p class="detail-label">Fecha</p><p>${dayLabel(t.due)} · ${esc(t.due.slice(0,4))}</p></div><div><p class="detail-label">Etiqueta</p><p>${esc(t.category)}</p></div><div><p class="detail-label">Descripción</p><p class="break">${esc(t.description||'Sin descripción')}</p></div></div>${btn('Editar tarea','task-edit','',`data-id="${t.id}"`)}${btn('Volver a tareas','tasks','secondary')}<p class="muted tiny">Los cambios son visibles para todos los compañeros.</p>`,'tasks');}
-function expenseCard(e,detail=false){return `<article class="card outline ${cardClass(e.status)}"><div class="row">${detail?`<h3>${esc(e.concept)}</h3>`:`<button class="text-button" data-action="expense-detail" data-id="${e.id}"><h3>${esc(e.concept)} - ${money(e.amount)}</h3></button>`}${check(e,'expense')}</div>${detail?`<div class="amount">${money(e.amount)}</div>`:''}<div class="row"><p class="muted tiny">Pagado por ${esc(person(e.payer))} · ${dayLabel(e.day)}</p>${statusButton(e,'expense')}</div>${detail?`<p class="small strong">Reparto a partes iguales</p>${e.shares.map(s=>`<p class="small">${esc(person(s.user_id))} - ${money(s.amount)}</p>`).join('')}`:''}</article>`;}
+function taskDetail(){const t=state.tasks.find(t=>t.id===params.id);if(!t){go('tasks');return;}layout('Detalle de tarea',`${params.success?notice(params.success,params.success==='Tarea creada'?'La tarea se ha añadido a las pendientes del piso.':'La tarea se ha actualizado para todo el piso.'):''}<div class="card outline ${cardClass(t.status)}"><div class="row"><h2 class="title">${esc(t.name)}</h2>${check(t,'task')}</div>${statusButton(t,'task')}<div><p class="detail-label">Responsable</p><p>${esc(person(t.assignee))}</p></div><div><p class="detail-label">Fecha</p><p>${dayLabel(t.due)} · ${esc(t.due.slice(0,4))}</p></div><div><p class="detail-label">Etiqueta</p><p>${esc(t.category)}</p></div><div><p class="detail-label">Descripción</p><p class="break">${esc(t.description||'Sin descripción')}</p></div></div>${t.shoppingReminder?btn('Abrir lista de la compra','shopping'):''}${btn('Editar tarea','task-edit','',`data-id="${t.id}"`)}${btn('Volver a tareas','tasks','secondary')}<p class="muted tiny">Los cambios son visibles para todos los compañeros.</p>`,'tasks');}
+function expenseCard(e,detail=false){return `<article class="card outline ${cardClass(e.status)}"><div class="row">${detail?`<h3>${esc(e.concept)}</h3>`:`<button class="text-button" data-action="expense-detail" data-id="${e.id}"><h3>${esc(e.concept)} - ${money(e.amount)}</h3></button>`}</div>${detail?`<div class="amount">${money(e.amount)}</div>`:''}<div class="row"><p class="muted tiny">Pagado por ${esc(person(e.payer))} · ${dayLabel(e.day)}</p><span class="small strong ${statusClass(e.status)}">${esc(e.status)}</span></div>${detail?`<p class="small strong">Reparto a partes iguales</p>${e.shares.map(s=>`<p class="small">${esc(person(s.user_id))} · ${money(s.amount)}${s.user_id===e.payer?' · Pagó el gasto':s.pending?' · Pendiente '+money(s.pending):' · Liquidado'}</p>`).join('')}`:''}</article>`;}
 function expenses(){if(!state.flat){layout('Gastos del piso',`<h2 class="title">Gastos (0)</h2>${empty('Sin gastos añadidos','Únete o crea un piso para poder añadir un gasto y repartirlo con tus compañeros.')}${noFlatButton()}`,'expenses');return;}
  let body=`<div class="tabs"><button class="${expenseTab==='expenses'?'active':''}" data-action="tab" data-tab="expenses" aria-pressed="${expenseTab==='expenses'}">Gastos</button><button class="${expenseTab==='balances'?'active':''}" data-action="tab" data-tab="balances" aria-pressed="${expenseTab==='balances'}">Balances</button></div><div class="card blue"><div class="row"><span class="small">Gasto general</span>${icon('cash')}</div><div class="amount">${money(total())}</div><p class="muted tiny">${state.expenses.length} gastos · Reparto a partes iguales</p></div>`;
- if(expenseTab==='expenses'){body+=btn('Añadir gasto','expense-new')+'<h2 class="title">Movimientos</h2>'+(state.expenses.length?state.expenses.map(e=>expenseCard(e)).join(''):empty('Sin movimientos','Todavía no se ha registrado ningún gasto.'));body+='<p class="muted tiny">El estado de cada gasto es informativo. Los pagos se registran desde Balances.</p>';}
- else {body+='<h3 class="small">Balance por integrante</h3><div>'+state.balances.map(b=>`<div class="balance"><div class="row ${b.balance>0?'green':b.balance<0?'red':'blue-text'}"><strong>${esc(b.name)}</strong><strong>${b.balance>0?'Le deben '+money(b.balance):b.balance<0?'Debe '+money(-b.balance):'Al día'}</strong></div><p class="muted">Pagó ${money(b.paid)} · Le toca ${money(b.share)}</p></div>`).join('')+'</div><p class="muted tiny">Verde: le deben · Azul: al día · Rojo: debe</p>'+(state.balances.some(b=>b.balance<0)?btn('Registrar un pago','payment'):'<p class="green small">Todos los saldos están al día.</p>')+'<p class="muted tiny">Los importes se ajustan al céntimo. Registrar un pago no realiza ninguna transferencia.</p>';if(state.payments.length)body+='<h3>Pagos registrados</h3>'+state.payments.map(p=>`<div class="card"><div class="row"><span class="small">${esc(person(p.sender))} → ${esc(person(p.receiver))}</span><strong class="green">${money(p.amount)}</strong></div><p class="muted tiny">${dayLabel(p.day)}</p></div>`).join('');}
+ if(expenseTab==='expenses'){body+=btn('Añadir gasto','expense-new')+'<h2 class="title">Movimientos</h2>'+(state.expenses.length?state.expenses.map(e=>expenseCard(e)).join(''):empty('Sin movimientos','Todavía no se ha registrado ningún gasto.'));body+='<p class="muted tiny">Los gastos con pagos pendientes pasan a «Muy retrasado» al cabo de cinco días.</p>';}
+ else {body+='<h3 class="small">Balance por integrante</h3><div>'+state.balances.map(b=>`<div class="balance"><div class="row ${b.balance>0?'green':b.balance<0?'red':'blue-text'}"><strong>${esc(b.name)}</strong><strong>${b.balance>0?'Le deben '+money(b.balance):b.balance<0?'Debe '+money(-b.balance):'Al día'}</strong></div><p class="muted">Pagó ${money(b.paid)} · Le toca ${money(b.share)}</p></div>`).join('')+'</div><p class="muted tiny">Verde: le deben · Azul: al día · Rojo: debe</p>'+(state.balances.some(b=>b.balance<0)?btn('Pagar o registrar un pago','payment'):'<p class="green small">Todos los saldos están al día.</p>')+'<p class="muted tiny">Puedes simular un Bizum o registrar un pago ya realizado.</p>';if(state.payments.length)body+='<h3>Pagos registrados</h3>'+state.payments.map(p=>`<div class="card"><div class="row"><span class="small">${esc(person(p.sender))} → ${esc(person(p.receiver))}</span><strong class="green">${money(p.amount)}</strong></div><p class="muted tiny">${dayLabel(p.day)}${p.simulated?' · Bizum simulado':''}</p></div>`).join('');}
  layout('Gastos del piso',body,'expenses');}
 function expenseForm(){const e=params.id?state.expenses.find(e=>e.id===params.id):null;if(params.id&&!e){go('expenses');return;}const editing=!!e;const members=e?e.shares.map(s=>s.user_id):state.members.map(m=>m.id);const fields=field('Concepto','concept',e?.concept||'',{placeholder:'Ej. Compra común'})+field('Importe','amount',e?amountInput(e.amount):'',{placeholder:'0,00 €',decimal:true,max:12})+selectField('Pagado por','payer',state.members.map(m=>({value:m.id,label:m.name})),e?.payer||state.user.id)+`<div class="card" data-field="members"><div class="row"><span class="small strong">Repartir entre</span><span class="blue-text">${icon('group')}</span></div><p class="small" id="split-names"></p><p class="muted tiny" id="split-preview"></p>${link('Seleccionar integrantes','choose-members')}<input type="hidden" name="members" value="${members.join(',')}"><span class="field-error" hidden></span></div>`;
  layout(editing?'Editar gasto':'Añadir gasto',`<p class="muted">${editing?'Modifica los datos de este gasto.':'Registra y reparte el gasto del piso.'}</p>${form('expense',fields,editing?'Guardar cambios':'Guardar gasto','cancel-expense',editing?'Al cancelar, se conservan los datos anteriores.':'')}`,'expenses');updateSplit();}
 function updateSplit(){const f=app.querySelector('[data-form=expense]');if(!f)return;const ids=f.elements.members.value.split(',').filter(Boolean).map(Number), amount=cents(f.elements.amount.value);f.querySelector('#split-names').textContent=ids.map(person).join(' · ')||'Ningún integrante seleccionado';f.querySelector('#split-preview').textContent=ids.length&&amount>0?`A partes iguales: ${money(Math.floor(amount/ids.length))}${amount%ids.length?'–'+money(Math.ceil(amount/ids.length)):''} por persona`:'El reparto se calculará al introducir el importe.';}
-function expenseDetail(){const e=state.expenses.find(e=>e.id===params.id);if(!e){go('expenses');return;}layout(params.success==='Gasto guardado'?'Gasto registrado':params.success?'Gasto actualizado':'Detalle del gasto',`${params.success?notice(params.success,params.success==='Gasto guardado'?'La compra se ha añadido a los movimientos del piso.':'El gasto y su reparto se han actualizado.'):''}${expenseCard(e,true)}${params.success?btn('Volver a gastos','expense-list')+btn('Editar gasto','expense-edit','secondary',`data-id="${e.id}"`):btn('Editar gasto','expense-edit','',`data-id="${e.id}"`)+btn('Añadir gasto','expense-new','secondary')+btn('Volver a gastos','expense-list','secondary')}`,'expenses');}
-function payment(){const debtors=state.balances.filter(b=>b.balance<0), creditors=state.balances.filter(b=>b.balance>0);if(!debtors.length||!creditors.length){go('expenses');return;}const sender=debtors.find(b=>b.id===state.user.id)||debtors[0],receiver=creditors[0];layout('Registrar un pago',`<p class="muted">Registra una devolución que ya se ha realizado entre compañeros.</p>${form('payment',selectField('Quién paga','sender',debtors.map(b=>({value:b.id,label:b.name})),sender.id)+selectField('Quién recibe','receiver',creditors.map(b=>({value:b.id,label:b.name})),receiver.id)+field('Importe','amount',amountInput(Math.min(-sender.balance,receiver.balance)),{decimal:true})+'<p class="muted tiny" id="payment-limit"></p>','Continuar','balance-list')}`,'expenses');updatePayment(false);}
+function expenseDetail(){const e=state.expenses.find(e=>e.id===params.id);if(!e){go('expenses');return;}layout(params.success==='Gasto guardado'?'Gasto registrado':params.success?'Gasto actualizado':'Detalle del gasto',`${params.success?notice(params.success,params.success==='Gasto guardado'?'La compra se ha añadido a los movimientos del piso.':'El gasto y su reparto se han actualizado.'):''}${expenseCard(e,true)}${e.pending?'<p class="small">Pendiente de reembolso: '+money(e.pending)+'</p>':e.status==='Completado'?'':'<p class="muted">No queda ningún importe por abonar en este movimiento.</p>'}${e.shares.some(s=>s.user_id===state.user.id&&s.pending>0)?btn('Simular pago por Bizum','expense-bizum','',`data-id="${e.id}"`):''}${params.success?btn('Volver a gastos','expense-list')+btn('Editar gasto','expense-edit','secondary',`data-id="${e.id}"`):btn('Editar gasto','expense-edit','',`data-id="${e.id}"`)+btn('Añadir gasto','expense-new','secondary')+btn('Volver a gastos','expense-list','secondary')}`,'expenses');}
+function payment(){const debtors=state.balances.filter(b=>b.balance<0), creditors=state.balances.filter(b=>b.balance>0);if(!debtors.length||!creditors.length){go('expenses');return;}const sender=debtors.find(b=>b.id===state.user.id)||debtors[0],receiver=creditors[0];layout('Pagar o registrar un pago',`<p class="muted">Selecciona a quién se devuelve el dinero y cuánto.</p>${form('payment',selectField('Quién paga','sender',debtors.map(b=>({value:b.id,label:b.name})),sender.id)+selectField('Quién recibe','receiver',creditors.map(b=>({value:b.id,label:b.name})),receiver.id)+field('Importe','amount',amountInput(Math.min(-sender.balance,receiver.balance)),{decimal:true})+'<p class="muted tiny" id="payment-limit"></p>','Continuar','balance-list')}`,'expenses');updatePayment(false);}
 function updatePayment(reset=true){const f=app.querySelector('[data-form=payment]');if(!f)return;const s=state.balances.find(b=>b.id===Number(f.elements.sender.value)),r=state.balances.find(b=>b.id===Number(f.elements.receiver.value));const max=Math.min(-s.balance,r.balance);f.querySelector('#payment-limit').textContent='Importe máximo: '+money(max);if(reset)f.elements.amount.value=amountInput(max);}
-function paymentDone(){layout('Pago registrado',`<div class="card"><h3 class="green">Pago registrado</h3><p class="small">${esc(person(params.sender))} paga a ${esc(person(params.receiver))}</p><p class="amount blue-text">${money(params.amount)}</p><p class="muted">El pago se ha registrado y los saldos se han actualizado.</p>${btn('Volver al balance','balance-list')}</div>`,'expenses');}
+function paymentDone(){
+ const title=params.simulated?'Bizum simulado':'Pago registrado';
+ layout(title,`<div class="card"><p class="small">${esc(person(params.sender))} paga a ${esc(person(params.receiver))}</p>
+ <p class="amount blue-text">${money(params.amount)}</p>
+ <p class="muted">${params.simulated?'La simulación se registró en ROOMITY. No se ha movido dinero.':'El pago se ha registrado y los saldos se han actualizado.'}</p>
+ ${params.expense_id?btn('Volver al gasto','expense-detail','',`data-id="${params.expense_id}"`):btn('Volver al balance','balance-list')}</div>`,'expenses');
+}
 function profile(){const u=state.user;layout('Mi perfil',`<div class="card blue"><div class="row"><p class="small">Tu cuenta</p>${icon('user')}</div><div class="profile-name">${esc(u.name)}</div><p class="muted tiny">Gestiona tus datos y tu cuenta.</p></div><h3 class="small">Datos personales</h3><div class="card"><p class="small strong">Nombre</p><p class="muted">${esc(u.name)}</p></div><div class="card"><p class="small strong">Correo electrónico</p><p class="muted break">${esc(u.email)}</p></div>${u.phone?`<div class="card"><p class="small strong">N.º de teléfono</p><p class="muted">${esc(u.phone)}</p></div>`:''}${btn('Editar perfil '+icon('edit'),'profile-edit')}${btn('Cambiar contraseña','password','secondary')}${btn('Crear o unirme a un piso','choose','secondary')}${state.flat?`<div class="card"><h3>Mi piso</h3><p class="muted break">${esc(state.flat.address)} · ${esc(state.flat.city)}</p><p class="small">Código para compartir</p><div class="row"><strong class="code-display">${esc(state.flat.code)}</strong>${link('Copiar','copy-flat')}</div><p class="muted tiny">Integrantes: ${state.members.map(m=>esc(m.name)).join(', ')}</p></div>`:''}${btn('Código de recuperación','recovery-new','secondary')}${btn('Cerrar sesión','logout','secondary')}`,'profile');}
 function profileForm(){const u=state.user;const body=page==='profile-edit'?form('profile',field('Nombre','name',u.name)+field('Correo electrónico','email',u.email,{type:'email'})+field('N.º de teléfono','phone',u.phone,{type:'tel',max:30}),'Guardar cambios','profile'):page==='password'?form('password',field('Contraseña actual','current','',{type:'password',max:128})+field('Nueva contraseña','password','',{type:'password',max:128,help:'Mínimo 8 caracteres.'})+field('Confirmar contraseña','confirm','',{type:'password',max:128}),'Guardar cambios','profile'):form('recovery',field('Contraseña actual','current','',{type:'password',max:128}),'Generar código','profile');layout(page==='profile-edit'?'Editar perfil':page==='password'?'Cambiar contraseña':'Código de recuperación',`<p class="muted">${page==='profile-edit'?'Modifica tus datos personales.':page==='password'?'Introduce tu contraseña actual y la nueva.':'Al generar un código nuevo, el anterior deja de funcionar.'}</p>${body}`,'profile');}
-function shopping(){if(!state.flat){go('home');return;}layout('Lista de la compra',`<p class="muted">Añade productos y marca lo que ya se ha comprado.</p><form class="form" data-form="shopping" novalidate><div class="error" role="alert"></div><div class="inline-form">${field('Nuevo producto','name','',{placeholder:'Ej. Detergente'})}<button class="button" type="submit">Añadir</button></div></form><h3>Productos (${state.shopping.filter(i=>!i.done).length} pendientes)</h3>${state.shopping.length?state.shopping.map(i=>`<div class="card"><div class="row"><button class="check ${i.done?'checked':''}" data-action="shopping-toggle" data-id="${i.id}" aria-label="${i.done?'Marcar como pendiente':'Marcar como comprado'}" aria-pressed="${!!i.done}"></button><span class="shopping-name ${i.done?'done':''}" style="flex:1;overflow-wrap:anywhere">${esc(i.name)}</span><button class="danger-icon" data-action="shopping-delete" data-id="${i.id}" aria-label="Eliminar ${esc(i.name)}">${icon('trash')}</button></div></div>`).join(''):empty('Lista de la compra vacía','Añade el primer producto que necesitéis.')}${btn('Volver a inicio','home','secondary')}`,'home');}
+function shopping(){if(!state.flat){go('home');return;}const reminder=state.tasks.find(t=>t.shoppingReminder&&t.status!=='Completado');layout('Lista de la compra',`<p class="muted">Añade productos y marca lo que ya se ha comprado.</p>${reminder?btn('Ver recordatorio en tareas','task-detail','secondary',`data-id="${reminder.id}"`):btn('Añadir lista a tareas','shopping-reminder')}<form class="form" data-form="shopping" novalidate><div class="error" role="alert"></div><div class="inline-form">${field('Nuevo producto','name','',{placeholder:'Ej. Detergente'})}<button class="button" type="submit">Añadir</button></div></form><h3>Productos (${state.shopping.filter(i=>!i.done).length} pendientes)</h3>${state.shopping.length?state.shopping.map(i=>`<div class="card"><div class="row"><button class="check ${i.done?'checked':''}" data-action="shopping-toggle" data-id="${i.id}" aria-label="${i.done?'Marcar como pendiente':'Marcar como comprado'}" aria-pressed="${!!i.done}"></button><span class="shopping-name ${i.done?'done':''}" style="flex:1;overflow-wrap:anywhere">${esc(i.name)}</span><button class="danger-icon" data-action="shopping-delete" data-id="${i.id}" aria-label="Eliminar ${esc(i.name)}">${icon('trash')}</button></div></div>`).join(''):empty('Lista de la compra vacía','Añade el primer producto que necesitéis.')}${btn('Volver a inicio','home','secondary')}`,'home');}
 function render(){if(!state.user){if(!['login','register','reset'].includes(page))page='login';auth();return;}switch(page){case 'recovery-screen':recoveryScreen();break;case 'choose':choose();break;case 'create-flat':case 'join-flat':flatForm();break;case 'home':home();break;case 'tasks':tasks();break;case 'task-form':taskForm();break;case 'task-detail':taskDetail();break;case 'expenses':expenses();break;case 'expense-form':expenseForm();break;case 'expense-detail':expenseDetail();break;case 'payment':payment();break;case 'payment-done':paymentDone();break;case 'profile':profile();break;case 'profile-edit':case 'password':case 'recovery-new':profileForm();break;case 'shopping':shopping();break;default:go('home');}}
 function openModal(title,body){document.querySelector('.modal-backdrop')?.remove();const el=document.createElement('div');el.className='modal-backdrop';el.innerHTML=`<section class="modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2 class="title">${title}</h2>${body}</section>`;app.append(el);el.querySelector('button,input')?.focus();}
 function closeModal(){document.querySelector('.modal-backdrop')?.remove();modal=null;}
 function stateModal(type,id){modal={type,id};openModal('Cambiar estado',`<p class="muted small">Selecciona un estado.</p>${statuses.map((s,i)=>btn(s,'set-status',['soft-btn','green-btn','red-btn'][i],`data-status="${s}"`)).join('')}${btn('Cancelar','close-modal','secondary')}`);}
 function membersModal(){const selected=app.querySelector('[name=members]').value.split(',').map(Number);openModal('Repartir entre',`<p class="muted">Selecciona los integrantes que comparten este gasto.</p><div>${state.members.map(m=>`<label class="checkbox-row"><input type="checkbox" value="${m.id}" ${selected.includes(m.id)?'checked':''}>${esc(m.name)}</label>`).join('')}</div>${btn('Aplicar reparto','apply-members')}${btn('Cancelar','close-modal','secondary')}`);}
-function confirmPayment(data){modal=data;openModal('¿Confirmar el pago?',`<p class="small">${esc(person(data.sender))} paga a ${esc(person(data.receiver))}</p><p class="amount blue-text">${money(data.amount)}</p><p class="muted tiny">Confirma solo si el pago ya se ha realizado. Esto no hará ninguna transferencia.</p>${btn('Sí, confirmar pago','confirm-payment')}${btn('Cancelar','close-modal','secondary')}`);}
+function paymentPortal(data, simulation=false){
+ modal = data;
+ openModal(simulation?'Bizum de prueba':'Registrar un pago',`
+  <p class="small"><strong>De</strong> ${esc(person(data.sender))}</p>
+  <p class="small"><strong>Para</strong> ${esc(person(data.receiver))}</p>
+  <p class="amount blue-text">${money(data.amount)}</p>
+  ${simulation?`
+   <p class="muted">Pago de prueba. Al confirmar, el importe quedará registrado en ROOMITY como Bizum simulado. No se moverá dinero.</p>
+   ${btn('Confirmar Bizum simulado','confirm-bizum')}`:`
+   ${data.sender===state.user.id?btn('Simular pago por Bizum','preview-bizum'):''}
+   <p class="muted">Usa «Registrar pago realizado» si el dinero ya se ha enviado.</p>
+   ${btn('Registrar pago realizado','confirm-payment','secondary')}`}
+  ${btn('Volver','close-modal','secondary')}`);
+}
 async function copyText(value){try{await navigator.clipboard.writeText(value);toast('Código copiado.');}catch{const t=document.createElement('textarea');t.value=value;t.style.position='fixed';t.style.opacity='0';document.body.append(t);t.select();const ok=document.execCommand('copy');t.remove();toast(ok?'Código copiado.':'No se pudo copiar. Puedes seleccionar el código manualmente.');}}
-async function navigate(next){if(!state.user){go('login');return;}try{await refresh();if(!state.user){go('login');return;}if(next==='tasks')category='Todas';if(next==='expenses')expenseTab='expenses';go(next);}catch(e){toast(e.message);}}
+async function navigate(next){if(!state.user){go('login');return;}try{await refresh();if(!state.user){go('login');return;}if(next==='tasks'){category='Todas';taskTab='pending';completedDay='all';}if(next==='expenses')expenseTab='expenses';go(next);}catch(e){toast(e.message);}}
+async function changeStatus(type,id,status){
+ await perform(type+'_status',{id,status},()=>{
+  if(type==='task'&&status==='Completado'){
+   taskTab='done';
+   completedDay='all';
+   go('tasks');
+  }else{
+   closeModal();
+   render();
+  }
+ });
+}
 app.addEventListener('click',async ev=>{
  const b=ev.target.closest('[data-action]');if(!b||busy)return;const a=b.dataset.action,id=Number(b.dataset.id),type=b.dataset.type;
  if(a==='nav'){await navigate(b.dataset.page);return;}
@@ -116,14 +194,19 @@ app.addEventListener('click',async ev=>{
   case 'copy-flat':copyText(state.flat.code);break;
   case 'logout':openModal('¿Cerrar sesión?',`<p class="muted">Podrás volver a acceder con tu cuenta.</p>${btn('Cerrar sesión','confirm-logout')}${btn('Cancelar','close-modal','secondary')}`);break;
   case 'confirm-logout':await perform('logout',{},()=>{category='Todas';expenseTab='expenses';go('login');});break;
+  case 'task-tab':taskTab=b.dataset.tab;render();break;
   case 'filter':category=b.dataset.category;render();break;
   case 'task-new':go('task-form');break;
   case 'task-edit':go('task-form',{id});break;
   case 'task-detail':go('task-detail',{id});break;
   case 'cancel-task':params.id?go('task-detail',{id:params.id}):go('tasks');break;
-  case 'toggle-status':{const item=(type==='task'?state.tasks:state.expenses).find(t=>t.id===id);if(item)await perform(type+'_status',{id,status:item.status==='Completado'?'Por hacer':'Completado'},()=>render());break;}
+  case 'toggle-status':{
+   const item=(type==='task'?state.tasks:state.expenses).find(t=>t.id===id);
+   if(item)await changeStatus(type,id,item.status==='Completado'?'Por hacer':'Completado');
+   break;
+  }
   case 'status':stateModal(type,id);break;
-  case 'set-status':{const m=modal;await perform(m.type+'_status',{id:m.id,status:b.dataset.status},()=>{closeModal();render();});break;}
+  case 'set-status':await changeStatus(modal.type,modal.id,b.dataset.status);break;
   case 'tab':expenseTab=b.dataset.tab;try{await refresh();if(!state.user)go('login');else render();}catch(e){toast(e.message);}break;
   case 'expense-new':go('expense-form');break;
   case 'expense-edit':go('expense-form',{id});break;
@@ -134,7 +217,26 @@ app.addEventListener('click',async ev=>{
   case 'apply-members':{const ids=[...app.querySelectorAll('.modal input:checked')].map(e=>e.value);if(!ids.length){toast('Selecciona al menos un integrante.');break;}app.querySelector('[name=members]').value=ids.join(',');closeModal();updateSplit();break;}
   case 'payment':go('payment');break;
   case 'balance-list':expenseTab='balances';go('expenses');break;
+  case 'expense-bizum':{
+   const expense=state.expenses.find(e=>e.id===id);
+   const share=expense?.shares.find(s=>s.user_id===state.user.id);
+   if(share?.pending>0)paymentPortal({expense_id:id,sender:state.user.id,receiver:expense.payer,amount:share.pending,simulation_id:crypto.randomUUID()},true);
+   break;
+  }
+  case 'preview-bizum':paymentPortal({...modal,simulation_id:crypto.randomUUID()},true);break;
+  case 'confirm-bizum':{
+   const data=modal;
+   await perform('simulate_bizum',data,()=>go('payment-done',{...data,simulated:true}));
+   break;
+  }
   case 'confirm-payment':{const data=modal;await perform('payment',data,()=>go('payment-done',data));break;}
+  case 'shopping-reminder':
+   await perform('add_shopping_reminder',{},({id,alreadyPending})=>{
+    category='Todas';
+    taskTab='pending';
+    go('task-detail',{id,success:alreadyPending?null:'Tarea creada'});
+   });
+   break;
   case 'shopping-toggle':await perform('toggle_shopping',{id},()=>render());break;
   case 'shopping-delete':modal={id};openModal('Eliminar producto',`<p class="muted">¿Quieres eliminar este producto de la lista?</p>${btn('Eliminar','confirm-delete','danger')}${btn('Cancelar','close-modal','secondary')}`);break;
   case 'confirm-delete':await perform('delete_shopping',{id:modal.id},()=>{closeModal();render();});break;
@@ -142,7 +244,7 @@ app.addEventListener('click',async ev=>{
  }
 });
 app.addEventListener('input',ev=>{if(ev.target.closest('[data-form=expense]')&&ev.target.name==='amount')updateSplit();});
-app.addEventListener('change',ev=>{if(ev.target.closest('[data-form=payment]')&&['sender','receiver'].includes(ev.target.name))updatePayment();});
+app.addEventListener('change',ev=>{if(ev.target.name==='completed-day'){completedDay=ev.target.value;render();app.querySelector('[name=completed-day]')?.focus();return;}if(ev.target.closest('[data-form=payment]')&&['sender','receiver'].includes(ev.target.name))updatePayment();});
 app.addEventListener('submit',async ev=>{
  const f=ev.target.closest('[data-form]');if(!f)return;ev.preventDefault();if(busy)return;clearError(f);const v=Object.fromEntries(new FormData(f)),kind=f.dataset.form;
  const fail=(message,key)=>error(f,message,key);const required=(key,msg)=>{if(!String(v[key]||'').trim()){fail(msg,key);return false;}return true;};
@@ -156,7 +258,7 @@ app.addEventListener('submit',async ev=>{
   case 'join-flat':if(!required('code','Introduce el código del piso.'))return;await perform('join_flat',v,()=>go('home'),f,'code');break;
   case 'task':if(!required('name','Escribe un nombre para la tarea.')||!required('due','Selecciona una fecha.'))return;{const editing=!!params.id;await perform('save_task',{...v,assignee:Number(v.assignee),id:params.id},r=>go('task-detail',{id:r.id,success:editing?'Cambios guardados':'Tarea creada'}),f);break;}
   case 'expense':{if(!required('concept','Escribe un concepto.'))return;const amount=cents(v.amount);if(!Number.isSafeInteger(amount)||amount<=0||amount>100000000){fail('El importe debe ser mayor que cero y no superar 1.000.000 €.','amount');return;}const members=v.members.split(',').filter(Boolean).map(Number);if(!members.length){fail('Selecciona al menos un integrante.','members');return;}const editing=!!params.id;await perform('save_expense',{concept:v.concept,amount,payer:Number(v.payer),members,id:params.id},r=>go('expense-detail',{id:r.id,success:editing?'Cambios guardados':'Gasto guardado'}),f);break;}
-  case 'payment':{const sender=Number(v.sender),receiver=Number(v.receiver),amount=cents(v.amount);const s=state.balances.find(b=>b.id===sender),r=state.balances.find(b=>b.id===receiver);if(!Number.isSafeInteger(amount)||amount<=0||amount>Math.min(-s.balance,r.balance)){fail('Introduce un importe válido dentro del saldo pendiente.','amount');return;}confirmPayment({sender,receiver,amount});break;}
+  case 'payment':{const sender=Number(v.sender),receiver=Number(v.receiver),amount=cents(v.amount);const s=state.balances.find(b=>b.id===sender),r=state.balances.find(b=>b.id===receiver);if(!s||!r||!Number.isSafeInteger(amount)||amount<=0||amount>Math.min(-s.balance,r.balance)){fail('Introduce un importe válido dentro del saldo pendiente.','amount');return;}paymentPortal({sender,receiver,amount});break;}
   case 'profile':if(!required('name','Escribe tu nombre.'))return;await perform('profile',v,()=>{go('profile');toast('Perfil actualizado.');},f);break;
   case 'password':await perform('password',v,()=>{go('profile');toast('Contraseña actualizada.');},f,'current');break;
   case 'recovery':await perform('recovery',v,r=>go('recovery-screen',{code:r.recovery,next:'profile'}),f,'current');break;
