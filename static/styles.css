@@ -28,6 +28,10 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 
 
 .desktop-actions { display: none; }
+.headrow h1 { min-width: 0; }
+.active-flat-title { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.active-flat-title .icon { width: 18px; height: 18px; color: var(--link); }
+.active-flat-title:hover span { text-decoration: underline; }
 
 @media (min-width: 700px) and (min-height: 480px) {
   body {

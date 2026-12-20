@@ -175,7 +175,7 @@ export function getState(db, user) {
   const flatIds = new Set(db.members.filter(member => member.user_id === id).map(member => member.flat_id));
   const flats = db.flats.filter(flat => flatIds.has(flat.id))
     .sort((a, b) => a.id - b.id)
-    .map(({ id, address, city, postal, code }) => ({ id, address, city, postal, code }));
+    .map(({ id, address, city, postal, code, name }) => ({ id, address, city, postal, code, ...(name && { name }) }));
   const flat = flats.find(flat => flat.id === active_flat) ?? null;
   const state = {
     user: { id, name, email, phone, active_flat },
@@ -203,12 +203,15 @@ export function getState(db, user) {
     }));
   const flatPayments = db.payments.filter(inFlat);
   state.expenses = expenseSettlements(db.expenses.filter(inFlat), flatPayments, dateToday());
-  state.payments = flatPayments.sort((a, b) => b.id - a.id)
-    .map(({ id, sender, receiver, amount, day, simulated }) => ({ id, sender, receiver, amount, day, simulated: !!simulated }));
+  const reversedPayments = (db.reversedPayments ?? []).filter(inFlat);
+  state.payments = [...flatPayments, ...reversedPayments].sort((a, b) => b.id - a.id)
+    .map(({ id, sender, receiver, amount, day, simulated, reversedOn }) => ({
+      id, sender, receiver, amount, day, simulated: !!simulated, ...(reversedOn && { reversedOn }),
+    }));
   state.shopping = db.shopping.filter(inFlat)
     .sort((a, b) => a.done - b.done || a.id - b.id)
     .map(({ id, name, done }) => ({ id, name, done }));
-  state.balances = balances(state.members, state.expenses, state.payments);
+  state.balances = balances(state.members, state.expenses, flatPayments);
   return state;
 }
 
@@ -242,8 +245,10 @@ function createFlat(db, user, data) {
   requireValue(/^\p{Decimal_Number}{5}$/u.test(postal), 'Introduce un código postal de 5 cifras.');
   const address = clean(data.address, 'la dirección', 180);
   const city = clean(data.city, 'la ciudad');
+  const rawName = data.name ?? '';
+  const name = typeof rawName === 'string' && !rawName.trim() ? '' : clean(rawName, 'el nombre del piso');
   const id = allocateId(db, 'flats');
-  db.flats.push({ id, address, city, postal, code });
+  db.flats.push({ id, address, city, postal, code, ...(name && { name }) });
   db.members.push({ flat_id: id, user_id: user.id });
   user.active_flat = id;
   return {};
@@ -307,13 +312,15 @@ function savePayment(db, user, flatId, memberIds, data, simulated) {
   const receiver = integer(data.receiver, 'quién recibe');
   const amount = integer(data.amount, 'el importe');
   requireValue(sender !== receiver && memberIds.has(sender) && memberIds.has(receiver), 'Selecciona dos integrantes distintos.');
-  const state = getState(db, user);
   if (simulated) {
     requireValue(sender === user.id, 'Solo puedes simular tus propios pagos.');
     requireValue(typeof data.simulation_id === 'string' && /^[a-f0-9-]{36}$/.test(data.simulation_id), 'Vuelve a iniciar la simulación.');
-    if (db.payments.some(payment => payment.flat_id === flatId && payment.sender === sender
-      && payment.simulation_id === data.simulation_id)) return;
+    const matchesSimulation = payment => payment.flat_id === flatId && payment.sender === sender
+      && payment.simulation_id === data.simulation_id;
+    requireValue(!db.reversedPayments?.some(matchesSimulation), 'Este Bizum simulado se anuló. Inicia una nueva simulación.');
+    if (db.payments.some(matchesSimulation)) return;
   }
+  const state = getState(db, user);
   if (data.expense_id != null) {
     const expense = state.expenses.find(entry => entry.id === data.expense_id);
     const share = expense?.shares.find(share => share.user_id === sender);
@@ -392,6 +399,15 @@ export function applyAction(db, user, name, data) {
     case 'simulate_bizum':
       savePayment(db, user, flatId, memberIds, data, name === 'simulate_bizum');
       break;
+    case 'reverse_payment': {
+      requireValue(data.flat_id === flatId, 'Vuelve a abrir la sección del piso para anular el pago.');
+      if (db.reversedPayments?.some(payment => payment.id === data.id && payment.flat_id === flatId)) break;
+      const payment = record(db, 'payments', flatId, data.id);
+      // Older versions use the active payments directly when calculating balances.
+      (db.reversedPayments ??= []).push({ ...payment, reversedOn: dateToday() });
+      db.payments.splice(db.payments.indexOf(payment), 1);
+      break;
+    }
     case 'add_shopping': {
       const name = clean(data.name, 'el producto');
       const id = allocateId(db, 'shopping');

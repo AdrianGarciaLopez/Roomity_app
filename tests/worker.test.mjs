@@ -309,3 +309,102 @@ test('retains both simultaneous writes in the database', async (t) => {
     const names = (await first.state()).shopping.map(({ name }) => name);
     assert.ok(names.includes('Café') && names.includes('Leche'));
 });
+
+test('shares the optional flat name and preserves older flats with only an address', async (t) => {
+    const { client } = fixture(t);
+    const owner = client();
+    const companion = client();
+    const legacy = (await owner.perform('login', demoLogin)).state.flat;
+    assert.equal(legacy.address, 'Calle Mayor, 12, 2º A');
+    assert.equal(legacy.name ?? '', '');
+
+    await companion.perform('register', signup('named-flat-member@example.test'));
+    const address = 'Calle de las Flores, 8';
+    const named = (await owner.perform('create_flat', {
+        name: '  La casa azul  ', address, city: 'Madrid', postal: '28001', code: 'CASAAZUL',
+    })).state.flat;
+    const joined = (await companion.perform('join_flat', { code: 'CASAAZUL' })).state;
+    assert.equal(named.name, 'La casa azul');
+    assert.equal(named.address, address);
+    assert.deepEqual(joined.flat, named);
+    assert.deepEqual(joined.flats, [named]);
+
+    const unnamed = (await owner.perform('create_flat', {
+        address: 'Calle del Prado, 19', city: 'Madrid', postal: '28001', code: 'PISOPRADO',
+    })).state.flat;
+    assert.equal(unnamed.name ?? '', '');
+    assert.equal(unnamed.address, 'Calle del Prado, 19');
+
+    const switched = (await owner.perform('switch_flat', { id: legacy.id })).state;
+    assert.deepEqual(switched.flat, legacy);
+    assert.deepEqual(switched.flats, [legacy, named, unnamed]);
+});
+
+test('reverses payments in their flat, preserving history and recalculating the ledger', async (t) => {
+    const { client } = fixture(t);
+    const sender = client();
+    const intermediary = client();
+    const receiver = client();
+    const senderId = (await sender.perform('register', signup('reversal-sender@example.test'))).state.user.id;
+    const intermediaryId = (await intermediary.perform('register', signup('reversal-middle@example.test'))).state.user.id;
+    const receiverId = (await receiver.perform('register', signup('reversal-receiver@example.test'))).state.user.id;
+    const { id: flatId } = (await sender.perform('create_flat', {
+        address: 'Calle de la Luna, 9', city: 'Madrid', postal: '28001', code: 'LUNAPISO',
+    })).state.flat;
+    await intermediary.perform('join_flat', { code: 'LUNAPISO' });
+    await receiver.perform('join_flat', { code: 'LUNAPISO' });
+
+    await intermediary.perform('save_expense', {
+        concept: 'Primera compra del piso', amount: 1001, payer: intermediaryId, members: [senderId],
+    });
+    await receiver.perform('save_expense', {
+        concept: 'Segunda compra del piso', amount: 1001, payer: receiverId, members: [intermediaryId],
+    });
+    const payment = { flat_id: flatId, sender: senderId, receiver: receiverId };
+    const manual = (await sender.perform('payment', { ...payment, amount: 400 })).state.payments[0];
+    const simulation = { ...payment, amount: 601, simulation_id: crypto.randomUUID() };
+    const settled = (await sender.perform('simulate_bizum', simulation)).state;
+    const bizum = settled.payments[0];
+    assert.equal(bizum.simulated, true);
+    assert.deepEqual(settled.balances.map(({ balance }) => balance), [0, 0, 0]);
+    assert.deepEqual(settled.expenses.map(({ pending, status }) => [pending, status]), [
+        [0, 'Completado'], [0, 'Completado'],
+    ]);
+
+    const otherFlat = (await sender.perform('create_flat', {
+        address: 'Calle del Sol, 6', city: 'Madrid', postal: '28001', code: 'SOLPISO',
+    })).state.flat;
+    await sender.perform('reverse_payment', { id: manual.id, flat_id: flatId }, 400);
+    await sender.perform('reverse_payment', { id: manual.id, flat_id: otherFlat.id }, 400);
+    assert.deepEqual((await sender.state()).payments, []);
+    await sender.perform('switch_flat', { id: flatId });
+    assert.deepEqual((await sender.state()).payments, settled.payments);
+
+    const reversal = { id: manual.id, flat_id: flatId };
+    const reopened = (await receiver.perform('reverse_payment', reversal)).state;
+    assert.deepEqual(reopened.balances.map(({ balance }) => balance), [-400, 0, 400]);
+    assert.deepEqual(reopened.expenses.map(({ pending, status }) => [pending, status]), [
+        [400, 'Por hacer'], [400, 'Por hacer'],
+    ]);
+    assert.equal(reopened.payments.length, 2);
+    assert.deepEqual(reopened.payments[0], bizum);
+    assert.deepEqual(reopened.payments[1], { ...manual, reversedOn: dateToday() });
+    const repeated = (await receiver.perform('reverse_payment', reversal)).state;
+    assert.deepEqual(repeated.payments, reopened.payments);
+    assert.deepEqual(repeated.expenses, reopened.expenses);
+    assert.deepEqual(repeated.balances, reopened.balances);
+
+    const reversedBizum = (await sender.perform('reverse_payment', { id: bizum.id, flat_id: flatId })).state;
+    assert.deepEqual(reversedBizum.balances.map(({ balance }) => balance), [-1001, 0, 1001]);
+    assert.ok(reversedBizum.expenses.every(({ pending, status }) => pending === 1001 && status === 'Por hacer'));
+    assert.deepEqual(reversedBizum.payments, [
+        { ...bizum, reversedOn: dateToday() }, { ...manual, reversedOn: dateToday() },
+    ]);
+    await sender.perform('simulate_bizum', simulation, 400);
+    assert.deepEqual((await sender.state()).payments, reversedBizum.payments);
+    const newPayment = (await sender.perform('simulate_bizum', {
+        ...simulation, simulation_id: crypto.randomUUID(),
+    })).state;
+    assert.equal(newPayment.payments.length, 3);
+    assert.ok(newPayment.expenses.every(({ pending }) => pending === 400));
+});
